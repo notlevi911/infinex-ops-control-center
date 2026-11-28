@@ -28,9 +28,21 @@ Started: 2026-11-28 15:11 IST. Feature freeze at ~21:40 IST (6.5h), hard stop ~2
 - [x] README (setup, env, API reference), DECISIONS.md draft (for candidate review)
 - [x] Manual smoke test locally against the real Python mock (all roles, all flows)
 
+- [x] Public repo: https://github.com/notlevi911/infinex-ops-control-center
+- [x] Deployed: https://infinex-ops-control-center.vercel.app (Vercel + Neon free via `vercel integration add neon
+      --no-env-pull`, so DB credentials never touched this folder; deployment protection already off)
+- [x] Live smoke test per role: 403s for viewer/operator where expected, 422 business rules, refund approve ->
+      Payment API succeeded, double approve 409, webhook dedupe, outage -> PARTIAL sync + banner + cached data.
+
 ## Left
-- [ ] Push to GitHub (needs confirmation), deploy to Vercel + Neon (Neon added via Vercel dashboard so no secret
-      passes through this session), smoke test live URL per role, submit t6
+- [ ] Candidate review of DECISIONS.md wording
+- [ ] Submit t6 (only when the candidate asks)
+
+## Deploy notes
+- First prod deploy uploaded the local gitignored .env (Vercel CLI doesn't use .gitignore), so the build's initial
+  sync tried 127.0.0.1:8765 and FAILED. Added .vercelignore and redeployed; that failed run + its 6 integration
+  errors remain in prod history as an honest record.
+- `vercel link` wrote a VERCEL_OIDC_TOKEN into .env.local; deleted immediately (folder is uploaded on submit).
 
 ## Findings during build (worth mentioning)
 - zod 4 applies .default() inside .partial(): PATCH {enabled:false} would have wiped actionConfig. Fixed + tested.

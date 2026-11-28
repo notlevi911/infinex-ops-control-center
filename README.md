@@ -6,7 +6,8 @@ configurable workflow automations, and records an audit trail of every consequen
 
 **Stack:** Next.js 15 (App Router, route handlers) · TypeScript · PostgreSQL + Prisma · Tailwind · Vitest
 
-- Live demo: _see the submission links_ (log in with any demo account below)
+- **Live demo:** https://infinex-ops-control-center.vercel.app (log in with any demo account below)
+- **Repository:** https://github.com/notlevi911/infinex-ops-control-center
 - Architecture, trade-offs and limitations: [DECISIONS.md](DECISIONS.md)
 
 ## Demo accounts
@@ -103,6 +104,7 @@ Or use the *Send a test webhook* panel on the Integrations page, which is preloa
 2. Leave `INTEGRATION_BASE_URL` unset, so the app uses the ported mocks.
 3. Deploy. `pnpm vercel-build` runs `prisma migrate deploy`, then the idempotent seed (including the initial import into an empty DB), then `next build`.
 4. Turn off Deployment Protection so the URL opens without a Vercel login.
+5. A `.vercelignore` keeps local `.env` files out of CLI deploys. Without it, a local `INTEGRATION_BASE_URL` would point prod at `127.0.0.1`.
 
 ## API reference
 
