@@ -290,3 +290,64 @@ async function syncTickets(rows: UpTicket[]) {
   }
   return c;
 }
+
+/**
+ * Refresh one order from all three services. Each part is independent: a failure (e.g. NC-1012's
+ * shipment lookup returning 503) leaves the cached row in place and is reported as stale.
+ */
+export async function refreshOrder(orderId: string) {
+  const [o, p, s] = await Promise.allSettled([
+    commerce.getOrder(orderId, { orderId }),
+    payments.getTransaction(orderId, { orderId }),
+    shipping.getShipment(orderId, { orderId }),
+  ]);
+  const stale: { service: string; error: string }[] = [];
+  const events: PendingEvent[] = [];
+  const now = new Date();
+
+  const local = await prisma.order.findUnique({ where: { id: orderId }, include: { payment: true, shipment: true } });
+  if (!local) throw conflict(`Order ${orderId} is not in the local database yet — run a full sync`);
+
+  if (o.status === "fulfilled") {
+    const r = reconcileStatus(local, o.value.status);
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { amountMinor: o.value.amount_minor, channel: o.value.channel, status: r.status, statusSource: r.statusSource, upstreamStatus: r.upstreamStatus, lastSyncedAt: now, ...(r.statusChanged ? { statusChangedAt: now } : {}) },
+    });
+    if (r.statusChanged && r.status === "cancelled") events.push({ trigger: "ORDER_CANCELLED", orderId });
+  } else stale.push({ service: "commerce", error: (o.reason as Error).message });
+
+  if (p.status === "fulfilled" && local.payment) {
+    const r = reconcileStatus(local.payment, p.value.status);
+    await prisma.payment.update({
+      where: { orderId },
+      data: { status: r.status, statusSource: r.statusSource, upstreamStatus: r.upstreamStatus, lastSyncedAt: now, ...(r.statusChanged ? { statusChangedAt: now } : {}) },
+    });
+    if (r.statusChanged && r.status === "failed") events.push({ trigger: "PAYMENT_FAILED", orderId });
+  } else if (p.status === "rejected") stale.push({ service: "payments", error: (p.reason as Error).message });
+
+  if (s.status === "fulfilled" && local.shipment) {
+    const upd = new Date(s.value.updated_at);
+    const r = reconcileStatus(local.shipment, s.value.status, upd);
+    await prisma.shipment.update({
+      where: { orderId },
+      data: { status: r.status, statusSource: r.statusSource, upstreamStatus: r.upstreamStatus, upstreamUpdatedAt: upd, lastSyncedAt: now, ...(r.statusChanged ? { statusChangedAt: now } : {}) },
+    });
+    if (r.statusChanged) events.push({ trigger: "SHIPMENT_UPDATED", orderId });
+  } else if (s.status === "rejected") stale.push({ service: "shipping", error: (s.reason as Error).message });
+
+  for (const ev of events) await fireTrigger(ev.trigger, ev.orderId, { eventId: `refresh:${orderId}:${now.getTime()}` });
+  return { orderId, refreshedAt: now, stale };
+}
+
+/** Light-weight health probe of each service (no retries, short timeout). Updates service_health. */
+export async function probeHealth() {
+  const probe = (fn: () => Promise<unknown>) => fn().then(() => "UP" as const, () => "DOWN" as const);
+  const o = { retries: 0, timeoutMs: 2500 };
+  const [c, p, s] = await Promise.all([
+    probe(() => commerce.listCustomers(o)),
+    probe(() => payments.listRefunds(o)),
+    probe(() => shipping.listShipments(o)),
+  ]);
+  return { commerce: c, payments: p, shipping: s, health: await prisma.serviceHealth.findMany({ orderBy: { service: "asc" } }) };
+}

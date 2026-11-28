@@ -44,7 +44,10 @@ export type CallOptions = {
 
 type RawResponse = { status: number; body: unknown };
 
-const DEFAULT_TIMEOUT_MS = Number(process.env.INTEGRATION_TIMEOUT_MS ?? 4000);
+/** In-process transport (ported mock). An object so tests can substitute a slow/failing upstream. */
+export const transport = { embedded: handleMock };
+
+const timeoutMs = () => Number(process.env.INTEGRATION_TIMEOUT_MS ?? 4000);
 const BASE_BACKOFF_MS = Number(process.env.INTEGRATION_BACKOFF_MS ?? 200);
 
 export function transportName() {
@@ -75,7 +78,7 @@ async function send(method: string, path: string, body: unknown, timeoutMs: numb
     timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { name: "TimeoutError" })), timeoutMs);
   });
   try {
-    return await Promise.race([handleMock(method, path, body), timeout]);
+    return await Promise.race([transport.embedded(method, path, body), timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -86,12 +89,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function call<T = unknown>(service: Service, method: "GET" | "POST", path: string, body?: unknown, opts: CallOptions = {}): Promise<T> {
   const operation = `${method} ${path}`;
   const retries = opts.retries ?? (method === "GET" ? 2 : 0);
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeout = opts.timeoutMs ?? timeoutMs();
   let lastErr: IntegrationError | undefined;
 
   for (let attempt = 1; attempt <= retries + 1; attempt++) {
     try {
-      const res = await send(method, path, body, timeoutMs);
+      const res = await send(method, path, body, timeout);
       if (res.status >= 200 && res.status < 300) {
         await markHealth(service, "UP");
         return res.body as T;
@@ -101,7 +104,7 @@ export async function call<T = unknown>(service: Service, method: "GET" | "POST"
       if (res.status < 500) break; // 4xx is a definitive answer; retrying won't help
     } catch (e) {
       const isTimeout = (e as Error).name === "TimeoutError" || (e as Error).name === "AbortError";
-      lastErr = new IntegrationError(service, operation, isTimeout ? "timeout" : "network", isTimeout ? `Timed out after ${timeoutMs}ms` : (e as Error).message, undefined, undefined, attempt);
+      lastErr = new IntegrationError(service, operation, isTimeout ? "timeout" : "network", isTimeout ? `Timed out after ${timeout}ms` : (e as Error).message, undefined, undefined, attempt);
     }
     if (attempt <= retries) await sleep(BASE_BACKOFF_MS * 2 ** (attempt - 1) + Math.random() * 50);
   }

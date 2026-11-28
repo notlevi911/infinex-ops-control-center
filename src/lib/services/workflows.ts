@@ -35,8 +35,7 @@ export const ConditionSchema = z
   });
 export type Condition = z.infer<typeof ConditionSchema>;
 
-export const WorkflowInput = z
-  .object({
+const WorkflowBase = z.object({
     name: z.string().trim().min(1).max(120),
     trigger: z.enum(["PAYMENT_FAILED", "SHIPMENT_UPDATED", "ORDER_CANCELLED"]),
     conditions: z.array(ConditionSchema).min(1, "A workflow needs at least one condition"),
@@ -48,8 +47,18 @@ export const WorkflowInput = z
       })
       .default({}),
     enabled: z.boolean().default(true),
-  })
-  .superRefine((w, ctx) => {
+});
+/** PATCH body: any subset of fields; the merged result is re-validated with WorkflowInput. */
+// Built without .default()s: zod 4 applies defaults inside .partial(), which would wipe actionConfig on a PATCH.
+export const WorkflowPatch = z.object({
+  name: WorkflowBase.shape.name,
+  trigger: WorkflowBase.shape.trigger,
+  conditions: WorkflowBase.shape.conditions,
+  action: WorkflowBase.shape.action,
+  actionConfig: WorkflowBase.shape.actionConfig.removeDefault(),
+  enabled: z.boolean(),
+}).partial();
+export const WorkflowInput = WorkflowBase.superRefine((w, ctx) => {
     if (w.action === "CREATE_SUPPORT_TICKET" && w.actionConfig.amountMinor) {
       ctx.addIssue({ code: "custom", path: ["actionConfig", "amountMinor"], message: "Amount only applies to refund actions" });
     }
