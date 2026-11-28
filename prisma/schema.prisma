@@ -65,6 +65,7 @@ model Order {
   statusSource    String   @default("sync") // sync | webhook | app
   statusChangedAt DateTime @default(now())
   upstreamStatus  String?
+  lastEventAt     DateTime? // occurred_at of the last applied webhook event
   lastSyncedAt    DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -90,6 +91,7 @@ model Payment {
   statusSource    String   @default("sync")
   statusChangedAt DateTime @default(now())
   upstreamStatus  String?
+  lastEventAt     DateTime? // occurred_at of the last applied webhook event
   lastSyncedAt    DateTime @default(now())
 
   @@index([status])
@@ -104,6 +106,7 @@ model Shipment {
   statusSource      String    @default("sync")
   statusChangedAt   DateTime  @default(now())
   upstreamStatus    String?
+  lastEventAt     DateTime? // occurred_at of the last applied webhook event
   lastSyncedAt      DateTime  @default(now())
 
   @@index([status])
@@ -122,11 +125,12 @@ model Refund {
   order       Order        @relation(fields: [orderId], references: [id])
   amountMinor Int
   status      RefundStatus
-  approvalId  String?      @unique
+  approvalId  String?
   approval    Approval?    @relation(fields: [approvalId], references: [id])
   createdAt   DateTime     @default(now())
 
   @@index([orderId])
+  @@index([approvalId])
 }
 
 // ---------- Approvals ----------
@@ -167,7 +171,7 @@ model Approval {
   reviewedAt      DateTime?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
-  refund          Refund?
+  refunds         Refund[] // one per execution attempt
 
   @@index([status])
   @@index([orderId])
