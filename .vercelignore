@@ -1,0 +1,8 @@
+# Never upload local env files: they point at local Postgres / the local Python mock.
+.env
+.env.*
+!.env.example
+node_modules
+.next
+.vercel
+coverage
