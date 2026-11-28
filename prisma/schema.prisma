@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Employees & auth ----------
+
+enum Role {
+  OPERATOR
+  MANAGER
+  VIEWER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+
+  sessions          Session[]
+  requestedApproval Approval[] @relation("requestedBy")
+  reviewedApproval  Approval[] @relation("reviewedBy")
+  auditLogs         AuditLog[]
+  workflows         Workflow[]
+}
+
+model Session {
+  id        String   @id // sha256 of the cookie token; the raw token is never stored
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ---------- Local projection of upstream data ----------
+// Upstream statuses are free-form strings so an unexpected value never breaks sync.
+// statusSource/statusChangedAt decide whether a sync may overwrite a webhook/app change;
+// upstreamStatus keeps the last value seen from the upstream API so drift is visible.
+
+model Customer {
+  id           String   @id // e.g. C-001
+  name         String
+  email        String
+  lastSyncedAt DateTime @default(now())
+  orders       Order[]
+}
+
+model Order {
+  id              String   @id // e.g. NC-1001
+  customerId      String
+  customer        Customer @relation(fields: [customerId], references: [id])
+  status          String
+  amountMinor     Int
+  currency        String
+  channel         String
+  placedAt        DateTime
+  statusSource    String   @default("sync") // sync | webhook | app
+  statusChangedAt DateTime @default(now())
+  upstreamStatus  String?
+  lastSyncedAt    DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  payment   Payment?
+  shipment  Shipment?
+  refunds   Refund[]
+  approvals Approval[]
+  tickets   SupportTicket[]
+  runs      WorkflowRun[]
+
+  @@index([status])
+  @@index([customerId])
+  @@index([placedAt])
+}
+
+model Payment {
+  id              String   @id // e.g. P-001
+  orderId         String   @unique
+  order           Order    @relation(fields: [orderId], references: [id])
+  status          String
+  amountMinor     Int
+  currency        String
+  statusSource    String   @default("sync")
+  statusChangedAt DateTime @default(now())
+  upstreamStatus  String?
+  lastSyncedAt    DateTime @default(now())
+
+  @@index([status])
+}
+
+model Shipment {
+  id                String    @id // e.g. S-001
+  orderId           String    @unique
+  order             Order     @relation(fields: [orderId], references: [id])
+  status            String
+  upstreamUpdatedAt DateTime?
+  statusSource      String    @default("sync")
+  statusChangedAt   DateTime  @default(now())
+  upstreamStatus    String?
+  lastSyncedAt      DateTime  @default(now())
+
+  @@index([status])
+}
+
+enum RefundStatus {
+  SUCCEEDED
+  FAILED
+  UNKNOWN // request sent but outcome not confirmed (e.g. timeout)
+}
+
+model Refund {
+  id          String       @id @default(cuid())
+  upstreamId  String?      @unique // R-xxxxxxxxxx from Payment API
+  orderId     String
+  order       Order        @relation(fields: [orderId], references: [id])
+  amountMinor Int
+  status      RefundStatus
+  approvalId  String?      @unique
+  approval    Approval?    @relation(fields: [approvalId], references: [id])
+  createdAt   DateTime     @default(now())
+
+  @@index([orderId])
+}
+
+// ---------- Approvals ----------
+
+enum ApprovalType {
+  REFUND
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ExecutionStatus {
+  NOT_STARTED
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+model Approval {
+  id              String          @id @default(cuid())
+  type            ApprovalType
+  status          ApprovalStatus  @default(PENDING)
+  executionStatus ExecutionStatus @default(NOT_STARTED)
+  executionError  String?
+  orderId         String
+  order           Order           @relation(fields: [orderId], references: [id])
+  amountMinor     Int
+  reason          String
+  requestedById   String? // null => requested by the system (a workflow)
+  requestedBy     User?           @relation("requestedBy", fields: [requestedById], references: [id])
+  requestedVia    String          @default("manual") // manual | workflow:<id> | assistant
+  reviewedById    String?
+  reviewedBy      User?           @relation("reviewedBy", fields: [reviewedById], references: [id])
+  reviewNote      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  refund          Refund?
+
+  @@index([status])
+  @@index([orderId])
+}
+
+// ---------- Support tickets ----------
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  upstreamId String?  @unique // T-xxxxxxxxxx from Commerce API
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id])
+  reason     String
+  status     String   @default("open")
+  source     String   @default("manual") // manual | workflow
+  workflowId String?
+  createdAt  DateTime @default(now())
+
+  @@index([orderId])
+}
+
+// ---------- Workflows ----------
+
+enum WorkflowTrigger {
+  PAYMENT_FAILED
+  SHIPMENT_UPDATED
+  ORDER_CANCELLED
+}
+
+enum WorkflowAction {
+  CREATE_SUPPORT_TICKET
+  REQUEST_REFUND
+}
+
+enum RunStatus {
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+model Workflow {
+  id           String          @id @default(cuid())
+  name         String
+  trigger      WorkflowTrigger
+  conditions   Json // [{ field, op, value }]
+  action       WorkflowAction
+  actionConfig Json            @default("{}") // e.g. { reason } or { amountMinor, reason }
+  enabled      Boolean         @default(true)
+  createdById  String?
+  createdBy    User?           @relation(fields: [createdById], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  runs         WorkflowRun[]
+}
+
+model WorkflowRun {
+  id         String          @id @default(cuid())
+  workflowId String
+  workflow   Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  trigger    WorkflowTrigger
+  orderId    String?
+  order      Order?          @relation(fields: [orderId], references: [id])
+  eventId    String? // webhook event id or internal event reference
+  status     RunStatus
+  input      Json // snapshot of the data the conditions were evaluated against
+  output     Json?
+  error      String?
+  createdAt  DateTime        @default(now())
+
+  @@index([workflowId])
+  @@index([createdAt])
+}
+
+// ---------- Audit ----------
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
+model AuditLog {
+  id         String       @id @default(cuid())
+  actorId    String?
+  actor      User?        @relation(fields: [actorId], references: [id])
+  actorLabel String // email, "system", "webhook"
+  action     String // e.g. order.cancel, refund.request, approval.approve
+  entityType String
+  entityId   String
+  outcome    AuditOutcome
+  details    Json?
+  createdAt  DateTime     @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ---------- Integration visibility ----------
+
+enum SyncStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+}
+
+model SyncRun {
+  id          String             @id @default(cuid())
+  status      SyncStatus         @default(RUNNING)
+  triggeredBy String
+  stats       Json?
+  error       String?
+  startedAt   DateTime           @default(now())
+  finishedAt  DateTime?
+  errors      IntegrationError[]
+}
+
+model IntegrationError {
+  id         String   @id @default(cuid())
+  service    String // commerce | payments | shipping
+  operation  String // e.g. GET /shipping/shipments/NC-1012
+  statusCode Int?
+  message    String
+  attempts   Int      @default(1)
+  orderId    String?
+  syncRunId  String?
+  syncRun    SyncRun? @relation(fields: [syncRunId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([service])
+}
+
+model ServiceHealth {
+  service       String    @id // commerce | payments | shipping
+  status        String // UP | DOWN
+  lastError     String?
+  lastCheckedAt DateTime  @default(now())
+  lastOkAt      DateTime?
+}
+
+enum WebhookStatus {
+  PROCESSING
+  PROCESSED
+  IGNORED // valid but stale / no-op
+  FAILED
+}
+
+model WebhookEvent {
+  id          String        @id // upstream event_id; PK gives idempotency
+  type        String
+  orderId     String
+  occurredAt  DateTime
+  payload     Json
+  status      WebhookStatus @default(PROCESSING)
+  error       String?
+  receivedAt  DateTime      @default(now())
+  processedAt DateTime?
+
+  @@index([receivedAt])
+}
+
+// ---------- Ported mock services (prod only, same contract as mock_services.py) ----------
+
+model MockRecord {
+  collection String // orders | payments | shipments | refunds | tickets
+  key        String
+  data       Json
+  createdAt  DateTime @default(now())
+
+  @@id([collection, key])
+}
+
+model MockFlag {
+  key   String @id // e.g. outage:shipping
+  value String
+}
