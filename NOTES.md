@@ -13,15 +13,28 @@ Started: 2026-11-28 15:11 IST. Feature freeze at ~21:40 IST (6.5h), hard stop ~2
 5. Workflows fire on webhooks, on our own cancellations, and on status changes detected by sync (not on first import).
 
 ## Done
-- [x] Step 1: data model + initial migration
+- [x] Step 1: data model + migrations
+- [x] Step 2: auth (DB sessions, bcrypt), requireRole + PERMS matrix, seed (idempotent, deploy-safe)
+- [x] Step 3: integration client (timeouts, GET retries w/ backoff, no POST retries), zod-validated typed clients,
+      ported mock (Postgres-backed + outage flags), idempotent sync (PARTIAL on outage, drift), webhooks (dedupe,
+      stale, re-delivery of FAILED), health banner, single-order refresh (NC-1012 503 -> cached + DEGRADED)
+- [x] Step 4: orders list (server-side search/filter/pagination), detail (timeline, audit, drift), cancel, refund request
+- [x] Step 5: approvals queue (approve / reject with note / retry failed execution), atomic claim, four-eyes rule
+- [x] Step 6: workflow engine + create/edit/enable/disable form, run history; seeded example workflows
+- [x] Step 7: dashboard from DB queries
+- [x] Step 8: rule-based assistant reusing services + permissions
+- [x] Step 9: loading/error/not-found states, empty states in every table
+- [x] Tests: 49 passing (Vitest, real Postgres test DB); mutation-checked two rules
+- [x] README (setup, env, API reference), DECISIONS.md draft (for candidate review)
+- [x] Manual smoke test locally against the real Python mock (all roles, all flows)
 
 ## Left
-- [ ] Step 2: auth + requireRole + seed
-- [ ] Step 3: integration clients, sync, webhooks, health banner
-- [ ] Step 4: orders list/detail, cancel, refund request
-- [ ] Step 5: approvals queue
-- [ ] Step 6: workflow engine + UI
-- [ ] Step 7: dashboard
-- [ ] Step 8: assistant (optional)
-- [ ] Step 9: loading/empty/error states
-- [ ] Tests, README, DECISIONS, deploy, submit
+- [ ] Push to GitHub (needs confirmation), deploy to Vercel + Neon (Neon added via Vercel dashboard so no secret
+      passes through this session), smoke test live URL per role, submit t6
+
+## Findings during build (worth mentioning)
+- zod 4 applies .default() inside .partial(): PATCH {enabled:false} would have wiped actionConfig. Fixed + tested.
+- Prisma's own dotenv loading re-populated a deleted INTEGRATION_BASE_URL in tests, so tests hit the Python mock.
+  Fixed by setting vars to "" in tests/setup.ts.
+- Mutation testing showed the "order status shipped/delivered" cancel rule was masked by the shipment rule in this
+  dataset; added unit cases where order status alone must block.

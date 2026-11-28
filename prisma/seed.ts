@@ -53,13 +53,25 @@ async function main() {
   }
   console.log(`Seeded ${USERS.length} users and ${WORKFLOWS.length} workflows`);
 
+  // Safe to run on every deploy: mock state is only (re)created when empty or when explicitly asked,
+  // and the initial import only runs when there are no orders yet.
   const { resetMockState } = await import("../src/lib/mock/store");
-  await resetMockState();
-  console.log("Reset ported mock state from attachments/business_data.json");
+  if (process.env.SEED_RESET_MOCK === "1" || (await prisma.mockRecord.count()) === 0) {
+    await resetMockState();
+    console.log("Reset ported mock state from attachments/business_data.json");
+  }
 
-  const { runSync } = await import("../src/lib/services/sync");
-  const run = await runSync("seed");
-  console.log(`Initial sync: ${run.status}`, run.stats);
+  if ((await prisma.order.count()) === 0) {
+    const { runSync } = await import("../src/lib/services/sync");
+    try {
+      const run = await runSync("seed");
+      console.log(`Initial sync: ${run.status}`, JSON.stringify(run.stats));
+    } catch (e) {
+      console.warn("Initial sync failed (is the mock running?). Run it later from the UI or POST /api/sync.", (e as Error).message);
+    }
+  } else {
+    console.log("Orders already present; skipping initial sync");
+  }
 }
 
 main()
