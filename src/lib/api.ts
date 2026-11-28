@@ -10,7 +10,7 @@ type Handler = (req: Request, ctx: Ctx) => Promise<Response | unknown>;
  * requests (CSRF), and serializes plain return values as JSON.
  */
 export function route(handler: Handler, opts: { skipOriginCheck?: boolean } = {}) {
-  return async (req: Request, ctx: Ctx = { params: Promise.resolve({}) }) => {
+  return async (req: Request, ctx: Ctx) => {
     try {
       if (!opts.skipOriginCheck && req.method !== "GET" && req.method !== "HEAD") checkOrigin(req);
       const result = await handler(req, ctx);
