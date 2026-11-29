@@ -4,6 +4,7 @@ import { can } from "@/lib/auth";
 import { dashboard } from "@/lib/services/queries";
 import { Badge, Card, Empty, EmptyRow, OrderLink, PageHeader, Stat } from "@/components/ui";
 import { ActionButton } from "@/components/ActionButton";
+import { SyncButton } from "@/components/SyncButton";
 import { ago, money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export default async function DashboardPage() {
       <PageHeader
         title="Operations dashboard"
         subtitle={`Live from the application database · last sync ${ago(d.sync.lastSync?.finishedAt)} (${d.sync.lastSync?.status.toLowerCase() ?? "never"})`}
-        actions={can(user, "initiate") && <ActionButton url="/api/sync" label="Sync now" pendingLabel="Syncing…" success={(r) => `Sync ${(r.run as { status: string }).status.toLowerCase()}`} />}
+        actions={can(user, "initiate") && <SyncButton />}
       />
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">

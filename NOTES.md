@@ -50,3 +50,7 @@ Started: 2026-11-28 15:11 IST. Feature freeze at ~21:40 IST (6.5h), hard stop ~2
   Fixed by setting vars to "" in tests/setup.ts.
 - Mutation testing showed the "order status shipped/delivered" cancel rule was masked by the shipment rule in this
   dataset; added unit cases where order status alone must block.
+- **Post-deploy bug (fixed):** the dashboard and Integrations pages crashed for operator/manager with "Something went
+  wrong". They passed a function prop (`success`) from a server component to the client `ActionButton`, which React
+  can't serialize. Viewers don't get the Sync button, so they never hit it, and my smoke tests only rendered pages as
+  viewer. Fixed with a client `SyncButton`, then rendered every page as every role to check.

@@ -5,6 +5,7 @@ import { getOutages, MOCK_SERVICES } from "@/lib/mock/store";
 import { transportName } from "@/lib/integrations/client";
 import { Badge, Card, EmptyRow, OrderLink, PageHeader } from "@/components/ui";
 import { ActionButton } from "@/components/ActionButton";
+import { SyncButton } from "@/components/SyncButton";
 import { WebhookTester } from "@/components/WebhookTester";
 import { ago, dt } from "@/lib/format";
 
@@ -32,7 +33,7 @@ export default async function IntegrationsPage() {
         actions={
           <>
             <ActionButton url="/api/health/check" label="Check health now" pendingLabel="Checking…" />
-            {can(user, "initiate") && <ActionButton className="btn btn-primary" url="/api/sync" label="Sync now" pendingLabel="Syncing…" success={(r) => `Sync ${(r.run as { status: string }).status.toLowerCase()}`} />}
+            {can(user, "initiate") && <SyncButton className="btn btn-primary" />}
           </>
         }
       />
